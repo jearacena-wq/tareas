@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cola de tareas en vivo</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#14171f;--mut:#667085;--bd:#e3e6ec;--ac:#5b5bf0;--acs:#ecebff;--ok:#12a36b;--warn:#e8890c;--bad:#d92d20;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1015;--card:#171a22;--tx:#eef0f5;--mut:#98a2b3;--bd:#262b36;--ac:#8b8bff;--acs:#23244a;--ok:#34d399;--warn:#fbab3c;--bad:#f97066;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1015;--card:#171a22;--tx:#eef0f5;--mut:#98a2b3;--bd:#262b36;--ac:#8b8bff;--acs:#23244a;--ok:#34d399;--warn:#fbab3c;--bad:#f97066;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:10px}
+h1{font-size:20px;margin:0}h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:26px 0 10px}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);text-align:right}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:p 1.6s infinite;flex:none}
+@keyframes p{50%{opacity:.35}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px}
+.now{border-color:var(--ac);box-shadow:0 0 0 3px var(--acs)}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.t{font-weight:600;font-size:17px}.m{color:var(--mut);font-size:13px}
+.badge{font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--acs);color:var(--ac);white-space:nowrap}
+.bar{height:10px;background:var(--bd);border-radius:99px;overflow:hidden;margin:14px 0 8px}
+.bar>i{display:block;height:100%;background:var(--ac);border-radius:99px;transition:width .6s}
+.bar.over>i{background:var(--warn)}
+.stats{display:flex;gap:18px;flex-wrap:wrap;font-size:13px}.stats b{display:block;font-size:16px}
+.item{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 14px;margin-bottom:8px}
+.n{width:24px;color:var(--mut);font-weight:600}
+.grow{flex:1;min-width:0}.grow .t{font-size:15px}
+button,input,select{font:inherit;color:inherit}
+button{border:1px solid var(--bd);background:var(--card);padding:6px 12px;border-radius:9px;cursor:pointer}
+button.p{background:var(--ac);border-color:var(--ac);color:#fff}button.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}.x{padding:6px 9px;color:var(--mut)}
+form{display:grid;grid-template-columns:2fr 1fr;gap:8px}
+input,select{padding:9px 11px;border:1px solid var(--bd);border-radius:9px;background:var(--bg);width:100%}
+form .full{grid-column:1/-1}
+.sizes{display:flex;gap:6px;grid-column:1/-1}.sizes label{flex:1;text-align:center;border:1px solid var(--bd);border-radius:9px;padding:7px 4px;cursor:pointer;font-size:12px}
+.sizes input{display:none}.sizes label:has(input:checked){border-color:var(--ac);background:var(--acs);color:var(--ac);font-weight:700}
+.sizes b{display:block;font-size:15px}
+.empty{color:var(--mut);text-align:center;padding:22px}
+footer{margin-top:36px;text-align:center;font-size:12px}footer a{color:var(--mut);cursor:pointer;text-decoration:underline}
+@media(max-width:520px){form{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>📋 Cola de tareas · <span id="dia"></span></h1><span class="live"><span class="dot"></span><span id="st">Cargando…</span></span></header>
+<div id="admin" hidden>
+  <h2>Nueva tarea</h2>
+  <form class="card" id="f">
+    <input id="ti" placeholder="Nombre de la tarea" required maxlength="120">
+    <input id="rq" placeholder="Mandante" required maxlength="60">
+    <div class="sizes" id="sz"></div>
+    <button class="p full" type="submit">Agregar a la cola</button>
+  </form>
+</div>
+<h2>Trabajando ahora</h2><div id="now"></div>
+<h2>En cola</h2><div id="q"></div>
+<h2>Terminadas hoy</h2><div id="d"></div>
+<footer><a id="adm"></a></footer>
+</main>
+<script>
+const CFG={owner:'',repo:''}; // opcional: se detectan solos en GitHub Pages
+const H=location.hostname,P=location.pathname.split('/').filter(Boolean);
+const OWNER=CFG.owner||(H.endsWith('.github.io')?H.split('.')[0]:'');
+const REPO=CFG.repo||(P[0]&&P[0]!=='index.html'?P[0]:H);
+const API='https://api.github.com/repos/'+OWNER+'/'+REPO+'/contents/data.json';
+let TOKEN='';try{TOKEN=localStorage.getItem('tok')||''}catch(e){}
+const owner=!!TOKEN;
+
+const SIZES={S:{m:15,l:'< 15 min'},M:{m:90,l:'1–2 h'},L:{m:210,l:'3–4 h'},XL:{m:360,l:'½ día – 1 día'}};
+const $=id=>document.getElementById(id);
+let S={tasks:[],updatedAt:0},tasks=[],dirty=false,ver=0,pt=null;
+
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+function fmt(min){min=Math.max(0,Math.round(min));const h=Math.floor(min/60),m=min%60;return h?(m?h+' h '+m+' min':h+' h'):m+' min'}
+function hora(ts){return new Date(ts).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'})}
+function badge(s){return el('span','badge',s+' · '+SIZES[s].l)}
+function act(label,cls,fn,disabled){const b=el('button',cls,label);b.disabled=!!disabled;b.onclick=fn;return b}
+function status(){$('st').textContent=S.updatedAt?'Actualizado '+hora(S.updatedAt):'Sin tareas aún'}
+const b64=s=>btoa(unescape(encodeURIComponent(s)));
+
+async function load(){
+  if(dirty)return;
+  try{
+    const r=await fetch(API,{headers:{Accept:'application/vnd.github.raw+json'},cache:'no-cache'});
+    if(r.status===404)S={tasks:[],updatedAt:0};else if(r.ok)S=await r.json();else throw r.status;
+    if(dirty)return;
+    tasks=S.tasks||[];status();render();
+  }catch(e){$('st').textContent='Sin conexión'}
+}
+function save(){dirty=true;ver++;$('st').textContent='Guardando…';clearTimeout(pt);pt=setTimeout(push,700)}
+async function push(){
+  const v=ver,h={Authorization:'Bearer '+TOKEN,Accept:'application/vnd.github+json'};
+  for(let n=0;n<2;n++){
+    try{
+      let sha;const g=await fetch(API,{headers:h,cache:'no-store'});
+      if(g.ok)sha=(await g.json()).sha;else if(g.status!==404)throw g.status;
+      const next={tasks,updatedAt:Date.now()};
+      const p=await fetch(API,{method:'PUT',headers:h,body:JSON.stringify({message:'update',content:b64(JSON.stringify(next)),sha})});
+      if(p.ok){S=next;if(v===ver)dirty=false;status();return}
+      if(p.status===409||p.status===422)continue;throw p.status;
+    }catch(e){if(e===401||e===403){$('st').textContent='Token inválido o sin permiso';return}}
+  }
+  $('st').textContent='No se pudo guardar';
+}
+function mut(fn){fn();render();save()}
+const upd=(id,data)=>mut(()=>Object.assign(tasks.find(t=>t.id===id),data));
+function sizeSel(t){const s=el('select');s.style.width='auto';Object.keys(SIZES).forEach(k=>{const o=el('option',null,k+' · '+SIZES[k].l);o.value=k;if(k===t.size)o.selected=true;s.append(o)});s.onchange=()=>upd(t.id,{size:s.value});return s}
+
+function render(){
+  const dd=new Date().toLocaleDateString('es-CL',{weekday:'long',day:'numeric',month:'long'});
+  $('dia').textContent=dd[0].toUpperCase()+dd.slice(1);document.title='Cola de tareas · '+dd;
+  const active=tasks.find(t=>t.status==='active');
+  const queue=tasks.filter(t=>t.status==='queue').sort((a,b)=>a.createdAt-b.createdAt);
+  const today=new Date().toDateString();
+  const done=tasks.filter(t=>t.status==='done'&&new Date(t.doneAt).toDateString()===today).sort((a,b)=>b.doneAt-a.doneAt);
+  const now=$('now');now.replaceChildren();
+  if(active){
+    const est=SIZES[active.size].m,e=(Date.now()-active.startedAt)/60000,left=est-e,over=left<0;
+    const c=el('div','card now');
+    const r=el('div','row');const g=el('div');g.append(el('div','t',active.title),el('div','m','Mandante: '+active.requester));
+    r.append(g,owner?sizeSel(active):badge(active.size));c.append(r);
+    const bar=el('div','bar'+(over?' over':''));const i=el('i');i.style.width=Math.min(100,e/est*100)+'%';bar.append(i);c.append(bar);
+    const s=el('div','stats');
+    const mk=(a,b)=>{const d=el('div');d.append(el('b',null,a),el('span','m',b));return d};
+    s.append(mk(hora(active.startedAt),'Inicio'),mk(fmt(e),'Transcurrido'),mk(over?'+'+fmt(-left):'~'+fmt(left),over?'Sobre lo estimado':'Restante aprox.'));
+    c.append(s);
+    if(owner){const a=el('div','row');a.style.marginTop='14px';a.style.justifyContent='flex-end';
+      a.append(act('Devolver a cola','',()=>upd(active.id,{status:'queue',startedAt:null})),act('✓ Terminar','ok',()=>upd(active.id,{status:'done',doneAt:Date.now()})));c.append(a)}
+    now.append(c);
+  }else now.append(el('div','card empty','Sin tarea en curso ☕'));
+  const q=$('q');q.replaceChildren();
+  if(!queue.length)q.append(el('div','card empty','La cola está vacía'));
+  const tot=queue.reduce((a,t)=>a+SIZES[t.size].m,0);
+  queue.forEach((t,k)=>{
+    const c=el('div','card item');const g=el('div','grow');g.append(el('div','t',t.title),el('div','m','Mandante: '+t.requester));
+    c.append(el('span','n',k+1),g,owner?sizeSel(t):badge(t.size));
+    if(owner){
+      c.append(act('▶ Iniciar','p',()=>upd(t.id,{status:'active',startedAt:Date.now()}),!!active));
+      const b=el('button','x','✕');let armed=false;
+      b.onclick=()=>{if(!armed){armed=true;b.textContent='¿Eliminar?';b.style.color='var(--bad)';setTimeout(()=>{armed=false;b.textContent='✕';b.style.color=''},3000)}else mut(()=>{tasks=tasks.filter(x=>x.id!==t.id)})};
+      c.append(b);
+    }
+    q.append(c);
+  });
+  if(queue.length||active){
+    const JOR=510; // 8:30 a 18:00 menos 1 h de almuerzo
+    const load=(active?Math.max(0,SIZES[active.size].m-(Date.now()-active.startedAt)/60000):0)+tot;
+    const over=load>JOR,w=el('div','card');w.style.marginTop='4px';
+    const r=el('div','row');r.append(el('b',null,'Carga pendiente del día'),el('span','m','~'+fmt(load)+' de '+fmt(JOR)+' · '+Math.round(load/JOR*100)+'%'));
+    const bar=el('div','bar'+(over?' over':''));const i=el('i');i.style.width=Math.min(100,load/JOR*100)+'%';bar.append(i);
+    w.append(r,bar,el('div','m',(over?'Excede la jornada en '+fmt(load-JOR)+'. ':'Libre: '+fmt(JOR-load)+'. ')+'Jornada 8:30–18:00 con 1 h de almuerzo. Incluye lo que falta de la tarea en curso más la cola.'));
+    q.append(w);
+  }
+  const d=$('d');d.replaceChildren();
+  if(!done.length)d.append(el('div','card empty','Aún nada terminado hoy'));
+  done.forEach(t=>{
+    const c=el('div','card item');const g=el('div','grow');g.append(el('div','t','✓ '+t.title),el('div','m',t.requester+(t.startedAt?' · '+fmt((t.doneAt-t.startedAt)/60000)+' reales':'')));
+    c.append(g,badge(t.size));d.append(c);
+  });
+}
+
+Object.entries(SIZES).forEach(([k,v],i)=>{
+  const l=el('label');const r=el('input');r.type='radio';r.name='size';r.value=k;if(i===0)r.checked=true;
+  l.append(r,el('b',null,k),document.createTextNode(v.l));$('sz').append(l);
+});
+$('f').onsubmit=e=>{
+  e.preventDefault();
+  const title=$('ti').value.trim(),requester=$('rq').value.trim();if(!title||!requester)return;
+  const size=document.querySelector('input[name=size]:checked').value;
+  mut(()=>tasks.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),title,requester,size,status:'queue',createdAt:Date.now()}));
+  $('ti').value='';$('ti').focus();
+};
+$('admin').hidden=!owner;
+$('adm').textContent=owner?'Salir del modo dueño':'Modo dueño';
+$('adm').onclick=()=>{
+  try{
+    if(owner){localStorage.removeItem('tok')}
+    else{const t=prompt('Pega aquí tu token de GitHub');if(!t)return;localStorage.setItem('tok',t.trim())}
+  }catch(e){alert('Este navegador no permite guardar el token');return}
+  location.reload();
+};
+if(!OWNER){$('st').textContent='Sube esta página a GitHub Pages'}else{load();setInterval(load,20000)}
+render();setInterval(render,30000);
+</script>
+</body>
+</html>
