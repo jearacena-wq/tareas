@@ -71,7 +71,7 @@ const owner=!!TOKEN;
 
 const SIZES={S:{m:15,l:'< 15 min'},M:{m:90,l:'1–2 h'},L:{m:210,l:'3–4 h'},XL:{m:360,l:'½ día – 1 día'}};
 const $=id=>document.getElementById(id);
-let S={tasks:[],updatedAt:0},tasks=[],dirty=false,ver=0,pt=null,loaded=false;
+let S={tasks:[],updatedAt:0},tasks=[],dirty=false,ver=0,pt=null,loaded=false,editing=null;
 
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
 function fmt(min){min=Math.max(0,Math.round(min));const h=Math.floor(min/60),m=min%60;return h?(m?h+' h '+m+' min':h+' h'):m+' min'}
@@ -124,7 +124,20 @@ addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='
 const upd=(id,data)=>mut(()=>Object.assign(tasks.find(t=>t.id===id),data));
 function sizeSel(t){const s=el('select');s.style.width='auto';Object.keys(SIZES).forEach(k=>{const o=el('option',null,k+' · '+SIZES[k].l);o.value=k;if(k===t.size)o.selected=true;s.append(o)});s.onchange=()=>upd(t.id,{size:s.value});return s}
 
-function render(){
+function startEdit(t){editing={id:t.id,title:t.title,requester:t.requester};render(true)}
+function endEdit(){editing=null;render()}
+function saveEdit(){const t=editing.title.trim(),q=editing.requester.trim();if(!t||!q)return;const id=editing.id;editing=null;upd(id,{title:t,requester:q})}
+function editBox(){
+  const w=el('div','grow');
+  const a=el('input');a.value=editing.title;a.maxLength=120;a.oninput=()=>{editing.title=a.value};
+  const b=el('input');b.value=editing.requester;b.maxLength=60;b.placeholder='Mandante';b.style.marginTop='6px';b.oninput=()=>{editing.requester=b.value};
+  [a,b].forEach(i=>i.onkeydown=e=>{if(e.key==='Enter')saveEdit();if(e.key==='Escape')endEdit()});
+  const r=el('div','row');r.style.cssText='justify-content:flex-start;margin-top:8px';
+  r.append(act('Guardar','p',saveEdit),act('Cancelar','',endEdit));
+  w.append(a,b,r);setTimeout(()=>a.focus(),0);return w;
+}
+function render(force){
+  if(editing&&!force)return; // no recargar la pantalla mientras editas
   const dd=new Date().toLocaleDateString('es-CL',{weekday:'long',day:'numeric',month:'long'});
   $('dia').textContent=dd[0].toUpperCase()+dd.slice(1);document.title='Cola de tareas · '+dd;
   const active=tasks.find(t=>t.status==='active');
@@ -135,7 +148,7 @@ function render(){
   if(active){
     const est=SIZES[active.size].m,e=(active.spent||0)+(Date.now()-active.startedAt)/60000,left=est-e,over=left<0;
     const c=el('div','card now');
-    const r=el('div','row');const g=el('div');g.append(el('div','t',active.title),el('div','m','Mandante: '+active.requester));
+    const r=el('div','row');const eda=editing&&editing.id===active.id,g=eda?editBox():el('div');if(!eda)g.append(el('div','t',active.title),el('div','m','Mandante: '+active.requester));
     r.append(g,owner?sizeSel(active):badge(active.size));c.append(r);
     const bar=el('div','bar'+(over?' over':''));const i=el('i');i.style.width=Math.min(100,e/est*100)+'%';bar.append(i);c.append(bar);
     const s=el('div','stats');
@@ -143,17 +156,18 @@ function render(){
     s.append(mk(hora(active.startedAt),active.spent?'Retomada':'Inicio'),mk(fmt(e),'Transcurrido'),mk(over?'+'+fmt(-left):'~'+fmt(left),over?'Sobre lo estimado':'Restante aprox.'));
     c.append(s);
     if(owner){const a=el('div','row');a.style.marginTop='14px';a.style.justifyContent='flex-end';
-      a.append(act('Devolver a cola','',()=>upd(active.id,{status:'queue',startedAt:null,spent:(active.spent||0)+(Date.now()-active.startedAt)/60000})),act('✓ Terminar','ok',()=>upd(active.id,{status:'done',doneAt:Date.now(),spent:(active.spent||0)+(Date.now()-active.startedAt)/60000})));c.append(a)}
+      a.append(act('✎ Editar','',()=>startEdit(active)),act('Devolver a cola','',()=>upd(active.id,{status:'queue',startedAt:null,spent:(active.spent||0)+(Date.now()-active.startedAt)/60000})),act('✓ Terminar','ok',()=>upd(active.id,{status:'done',doneAt:Date.now(),spent:(active.spent||0)+(Date.now()-active.startedAt)/60000})));c.append(a)}
     now.append(c);
   }else now.append(el('div','card empty','Sin tarea en curso ☕'));
   const q=$('q');q.replaceChildren();
   if(!queue.length)q.append(el('div','card empty','La cola está vacía'));
   const tot=queue.reduce((a,t)=>a+Math.max(0,SIZES[t.size].m-(t.spent||0)),0);
   queue.forEach((t,k)=>{
-    const c=el('div','card item');const g=el('div','grow');g.append(el('div','t',t.title),el('div','m','Mandante: '+t.requester+(t.spent>=1?' · llevas '+fmt(t.spent):'')));
+    const c=el('div','card item');const edq=editing&&editing.id===t.id,g=edq?editBox():el('div','grow');if(!edq)g.append(el('div','t',t.title),el('div','m','Mandante: '+t.requester+(t.spent>=1?' · llevas '+fmt(t.spent):'')));
     c.append(el('span','n',k+1),g,owner?sizeSel(t):badge(t.size));
     if(owner){
       c.append(act('▶ Iniciar','p',()=>upd(t.id,{status:'active',startedAt:Date.now()}),!!active));
+      c.append(act('✎','x',()=>startEdit(t)));
       const b=el('button','x','✕');let armed=false;
       b.onclick=()=>{if(!armed){armed=true;b.textContent='¿Eliminar?';b.style.color='var(--bad)';setTimeout(()=>{armed=false;b.textContent='✕';b.style.color=''},3000)}else mut(()=>{tasks=tasks.filter(x=>x.id!==t.id)})};
       c.append(b);
