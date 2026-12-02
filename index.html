@@ -71,26 +71,40 @@ const owner=!!TOKEN;
 
 const SIZES={S:{m:15,l:'< 15 min'},M:{m:90,l:'1–2 h'},L:{m:210,l:'3–4 h'},XL:{m:360,l:'½ día – 1 día'}};
 const $=id=>document.getElementById(id);
-let S={tasks:[],updatedAt:0},tasks=[],dirty=false,ver=0,pt=null;
+let S={tasks:[],updatedAt:0},tasks=[],dirty=false,ver=0,pt=null,loaded=false;
 
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
 function fmt(min){min=Math.max(0,Math.round(min));const h=Math.floor(min/60),m=min%60;return h?(m?h+' h '+m+' min':h+' h'):m+' min'}
 function hora(ts){return new Date(ts).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'})}
 function badge(s){return el('span','badge',s+' · '+SIZES[s].l)}
 function act(label,cls,fn,disabled){const b=el('button',cls,label);b.disabled=!!disabled;b.onclick=fn;return b}
-function status(){$('st').textContent=S.updatedAt?'Actualizado '+hora(S.updatedAt):'Sin tareas aún'}
+function err(t){const e=$('st');e.textContent='⚠ '+t;e.style.color='var(--bad)';e.style.fontWeight='700'}
+function status(){$('st').style.color='';$('st').style.fontWeight='';$('st').textContent=S.updatedAt?'Actualizado '+hora(S.updatedAt):'Sin tareas aún'}
 const b64=s=>btoa(unescape(encodeURIComponent(s)));
 
+const EMPTY=()=>({tasks:[],updatedAt:0});
+async function readData(h){
+  if(!owner){ // el equipo lee el archivo publicado: sin límite de consultas de GitHub
+    const r2=await fetch('data.json?t='+Date.now(),{cache:'no-store'});
+    if(r2.status===404)return EMPTY();
+    if(r2.ok)return await r2.json();
+    throw r2.status;
+  }
+  const r=await fetch(API,{headers:h,cache:'no-cache'}); // el dueño lee en vivo con su token
+  if(r.status===404)return EMPTY();
+  if(r.ok)return await r.json();
+  throw r.status;
+}
 async function load(){
   if(dirty)return;
   try{
-    const r=await fetch(API,{headers:{Accept:'application/vnd.github.raw+json'},cache:'no-cache'});
-    if(r.status===404)S={tasks:[],updatedAt:0};else if(r.ok)S=await r.json();else throw r.status;
+    const h={Accept:'application/vnd.github.raw+json'};if(TOKEN)h.Authorization='Bearer '+TOKEN;
+    S=await readData(h);
     if(dirty)return;
-    tasks=S.tasks||[];status();render();
-  }catch(e){$('st').textContent='Sin conexión'}
+    loaded=true;tasks=S.tasks||[];status();render();
+  }catch(e){err(owner&&!loaded?'No se pudo leer. No se guardará nada hasta que cargue (recarga)':'Sin conexión')}
 }
-function save(){dirty=true;ver++;$('st').textContent='Guardando…';clearTimeout(pt);pt=setTimeout(push,700)}
+function save(){dirty=true;ver++;$('st').style.color='';$('st').textContent='Guardando…';clearTimeout(pt);pt=setTimeout(push,700)}
 async function push(){
   const v=ver,h={Authorization:'Bearer '+TOKEN,Accept:'application/vnd.github+json'};
   for(let n=0;n<2;n++){
@@ -101,11 +115,12 @@ async function push(){
       const p=await fetch(API,{method:'PUT',headers:h,body:JSON.stringify({message:'update',content:b64(JSON.stringify(next)),sha})});
       if(p.ok){S=next;if(v===ver)dirty=false;status();return}
       if(p.status===409||p.status===422)continue;throw p.status;
-    }catch(e){if(e===401||e===403){$('st').textContent='Token inválido o sin permiso';return}}
+    }catch(e){if(e===401||e===403){err('Token inválido o sin permiso: NO se guardó');return}}
   }
-  $('st').textContent='No se pudo guardar';
+  err('No se pudo guardar. No cierres la página');
 }
-function mut(fn){fn();render();save()}
+function mut(fn){if(!loaded){err('Aún no cargan los datos; espera y reintenta');return}fn();render();save()}
+addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 const upd=(id,data)=>mut(()=>Object.assign(tasks.find(t=>t.id===id),data));
 function sizeSel(t){const s=el('select');s.style.width='auto';Object.keys(SIZES).forEach(k=>{const o=el('option',null,k+' · '+SIZES[k].l);o.value=k;if(k===t.size)o.selected=true;s.append(o)});s.onchange=()=>upd(t.id,{size:s.value});return s}
 
