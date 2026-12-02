@@ -133,24 +133,24 @@ function render(){
   const done=tasks.filter(t=>t.status==='done'&&new Date(t.doneAt).toDateString()===today).sort((a,b)=>b.doneAt-a.doneAt);
   const now=$('now');now.replaceChildren();
   if(active){
-    const est=SIZES[active.size].m,e=(Date.now()-active.startedAt)/60000,left=est-e,over=left<0;
+    const est=SIZES[active.size].m,e=(active.spent||0)+(Date.now()-active.startedAt)/60000,left=est-e,over=left<0;
     const c=el('div','card now');
     const r=el('div','row');const g=el('div');g.append(el('div','t',active.title),el('div','m','Mandante: '+active.requester));
     r.append(g,owner?sizeSel(active):badge(active.size));c.append(r);
     const bar=el('div','bar'+(over?' over':''));const i=el('i');i.style.width=Math.min(100,e/est*100)+'%';bar.append(i);c.append(bar);
     const s=el('div','stats');
     const mk=(a,b)=>{const d=el('div');d.append(el('b',null,a),el('span','m',b));return d};
-    s.append(mk(hora(active.startedAt),'Inicio'),mk(fmt(e),'Transcurrido'),mk(over?'+'+fmt(-left):'~'+fmt(left),over?'Sobre lo estimado':'Restante aprox.'));
+    s.append(mk(hora(active.startedAt),active.spent?'Retomada':'Inicio'),mk(fmt(e),'Transcurrido'),mk(over?'+'+fmt(-left):'~'+fmt(left),over?'Sobre lo estimado':'Restante aprox.'));
     c.append(s);
     if(owner){const a=el('div','row');a.style.marginTop='14px';a.style.justifyContent='flex-end';
-      a.append(act('Devolver a cola','',()=>upd(active.id,{status:'queue',startedAt:null})),act('✓ Terminar','ok',()=>upd(active.id,{status:'done',doneAt:Date.now()})));c.append(a)}
+      a.append(act('Devolver a cola','',()=>upd(active.id,{status:'queue',startedAt:null,spent:(active.spent||0)+(Date.now()-active.startedAt)/60000})),act('✓ Terminar','ok',()=>upd(active.id,{status:'done',doneAt:Date.now(),spent:(active.spent||0)+(Date.now()-active.startedAt)/60000})));c.append(a)}
     now.append(c);
   }else now.append(el('div','card empty','Sin tarea en curso ☕'));
   const q=$('q');q.replaceChildren();
   if(!queue.length)q.append(el('div','card empty','La cola está vacía'));
-  const tot=queue.reduce((a,t)=>a+SIZES[t.size].m,0);
+  const tot=queue.reduce((a,t)=>a+Math.max(0,SIZES[t.size].m-(t.spent||0)),0);
   queue.forEach((t,k)=>{
-    const c=el('div','card item');const g=el('div','grow');g.append(el('div','t',t.title),el('div','m','Mandante: '+t.requester));
+    const c=el('div','card item');const g=el('div','grow');g.append(el('div','t',t.title),el('div','m','Mandante: '+t.requester+(t.spent>=1?' · llevas '+fmt(t.spent):'')));
     c.append(el('span','n',k+1),g,owner?sizeSel(t):badge(t.size));
     if(owner){
       c.append(act('▶ Iniciar','p',()=>upd(t.id,{status:'active',startedAt:Date.now()}),!!active));
@@ -162,7 +162,7 @@ function render(){
   });
   if(queue.length||active){
     const JOR=510; // 8:30 a 18:00 menos 1 h de almuerzo
-    const load=(active?Math.max(0,SIZES[active.size].m-(Date.now()-active.startedAt)/60000):0)+tot;
+    const load=(active?Math.max(0,SIZES[active.size].m-(active.spent||0)-(Date.now()-active.startedAt)/60000):0)+tot;
     const over=load>JOR,w=el('div','card');w.style.marginTop='4px';
     const r=el('div','row');r.append(el('b',null,'Carga pendiente del día'),el('span','m','~'+fmt(load)+' de '+fmt(JOR)+' · '+Math.round(load/JOR*100)+'%'));
     const bar=el('div','bar'+(over?' over':''));const i=el('i');i.style.width=Math.min(100,load/JOR*100)+'%';bar.append(i);
@@ -172,7 +172,7 @@ function render(){
   const d=$('d');d.replaceChildren();
   if(!done.length)d.append(el('div','card empty','Aún nada terminado hoy'));
   done.forEach(t=>{
-    const c=el('div','card item');const g=el('div','grow');g.append(el('div','t','✓ '+t.title),el('div','m',t.requester+(t.startedAt?' · '+fmt((t.doneAt-t.startedAt)/60000)+' reales':'')));
+    const c=el('div','card item');const g=el('div','grow');g.append(el('div','t','✓ '+t.title),el('div','m',t.requester+(t.spent!=null||t.startedAt?' · '+fmt(t.spent!=null?t.spent:(t.doneAt-t.startedAt)/60000)+' reales':'')));
     c.append(g,badge(t.size));d.append(c);
   });
 }
